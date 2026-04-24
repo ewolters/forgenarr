@@ -1,0 +1,13 @@
+pyproject.toml
+src/forgenarr/__init__.py
+src/forgenarr/engine.py
+src/forgenarr.egg-info/PKG-INFO
+src/forgenarr.egg-info/SOURCES.txt
+src/forgenarr.egg-info/dependency_links.txt
+src/forgenarr.egg-info/requires.txt
+src/forgenarr.egg-info/top_level.txt
+src/forgenarr/templates/__init__.py
+src/forgenarr/templates/pbs.py
+src/forgenarr/templates/spc.py
+src/forgenarr/templates/stats.py
+tests/test_forgenarr.py
