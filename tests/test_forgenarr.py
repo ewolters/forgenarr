@@ -83,7 +83,7 @@ class TestStats:
 
     def test_not_significant(self):
         r = narrate("stats", "ttest", {"p_value": 0.42})
-        assert "not" in r["verdict"].lower()
+        assert "no significant" in r["verdict"].lower()
 
     def test_no_p_value(self):
         r = narrate("stats", "descriptive", {"mean": 10, "std": 2})

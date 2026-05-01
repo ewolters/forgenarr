@@ -310,11 +310,16 @@ def capability(statistics, config):
             body_parts.append(f"Cp-Cpk gap = {_fmt(gap)} — process is off-center. Re-centering would improve capability without reducing variation")
 
     if rating == "not_capable":
-        next_steps = "Process improvement required before production qualification. Focus on the dominant source of variation (within-subgroup vs between-subgroup)."
+        next_steps = "Process improvement required before production qualification. Focus on the dominant source of variation (within-subgroup vs between-subgroup). A process study can identify whether centering or spread is the primary issue."
     elif rating == "marginal":
-        next_steps = "Conditionally acceptable. Prioritize centering (if Cp >> Cpk) or variation reduction (if Cp ≈ Cpk)."
+        next_steps = "Conditionally acceptable. Prioritize centering (if Cp >> Cpk) or variation reduction (if Cp ≈ Cpk). Run control charts to verify stability before interpreting capability indices."
     else:
-        next_steps = "Process meets minimum capability. Continue monitoring. Consider tightening limits if Cpk > 2.0." if idx and float(idx) > 2.0 else "Process meets minimum capability. Monitor for degradation."
+        if idx and float(idx) > 2.0:
+            next_steps = "Excellent capability. Monitor for degradation with control charts. Consider whether tolerances can be tightened to capture value, or shift focus to other process steps."
+        elif idx and float(idx) > 1.67:
+            next_steps = "Strong capability. Continue routine monitoring. This process is a good candidate for reduced inspection frequency."
+        else:
+            next_steps = "Process meets minimum capability (Cpk ≥ 1.33). Monitor for degradation — any mean shift will push Cpk below the threshold. Consider targeting Cpk > 1.67 for additional margin."
 
     return {
         "verdict": verdict,

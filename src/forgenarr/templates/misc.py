@@ -45,6 +45,7 @@ def simulation_default(stats, config):
 def drift_default(stats, config):
     n_drifted = stats.get("n_drifted", 0)
     n_features = stats.get("n_features", 0)
+    drifted_names = stats.get("drifted_features", [])
 
     if n_drifted == 0:
         verdict = f"No drift detected across {n_features} features."
@@ -53,12 +54,18 @@ def drift_default(stats, config):
         verdict = f"{n_drifted}/{n_features} features drifted (KS test, α=0.05)."
         next_steps = "Investigate drifted features — process change, measurement shift, or material variation?"
 
+    body = (f"Kolmogorov-Smirnov test compares the distribution of each feature between "
+            f"baseline and test windows. Detects any distributional change (mean, variance, shape). "
+            f"{n_drifted} of {n_features} features rejected H₀ at α=0.05.")
+    if drifted_names:
+        body += f" Drifted: {', '.join(drifted_names[:5])}{'...' if len(drifted_names) > 5 else ''}."
+
     return {
         "verdict": verdict,
-        "body": "Kolmogorov-Smirnov test compares the distribution of each feature between "
-                "baseline and test windows. Detects any distributional change (mean, variance, shape).",
+        "body": body,
         "next_steps": next_steps,
-        "chart_guidance": "",
+        "chart_guidance": "Each feature's KS statistic is shown as a bar. Red bars exceed the critical value — "
+                         "these features have significantly different distributions between baseline and test windows.",
     }
 
 
@@ -66,15 +73,32 @@ def drift_default(stats, config):
 
 @register_template("anytime")
 def anytime_default(stats, config):
-    e_val = stats.get("e_value", 1)
-    reject = stats.get("reject", False)
+    e_val = stats.get("e_value") or stats.get("cumulative_e", 1)
+    threshold = stats.get("threshold", 20)
+    reject = stats.get("reject") or stats.get("above_threshold", False)
+    n = stats.get("n", 0)
+
+    if reject:
+        verdict = f"E = {_fmt(e_val, 1)} ≥ {_fmt(threshold, 0)} — reject H₀. Evidence is conclusive."
+    else:
+        verdict = f"E = {_fmt(e_val, 1)} < {_fmt(threshold, 0)} — do not reject. Evidence is inconclusive."
+
+    body = (f"Anytime-valid inference using e-values. Unlike p-values, you can check "
+            f"the result at any time without inflating type I error. No peeking penalty. "
+            f"After {n} observations, cumulative evidence E = {_fmt(e_val, 1)} "
+            f"(threshold = {_fmt(threshold, 0)}).")
+
+    if not reject:
+        next_steps = "Continue collecting data — the e-value will grow if the effect is real. No correction needed for repeated looks."
+    else:
+        next_steps = "Evidence threshold crossed. The effect is confirmed with anytime-valid guarantees."
 
     return {
-        "verdict": f"E = {_fmt(e_val, 1)} — {'reject H₀' if reject else 'do not reject'}.",
-        "body": "Anytime-valid inference using e-values. Unlike p-values, you can check "
-                "the result at any time without inflating type I error. No peeking penalty.",
-        "next_steps": "Continue collecting data — the e-value will grow if the effect is real." if not reject else "",
-        "chart_guidance": "",
+        "verdict": verdict,
+        "body": body,
+        "next_steps": next_steps,
+        "chart_guidance": "The line chart shows cumulative e-value over observations. "
+                         "Red dashed line = decision threshold. Once the line crosses, H₀ is rejected.",
     }
 
 
@@ -95,9 +119,11 @@ def ishap_default(stats, config):
     return {
         "verdict": verdict,
         "body": "Interventional SHAP respects the causal structure — unlike standard SHAP, "
-                "it measures the effect of actually intervening on a variable, not just observing it.",
-        "next_steps": "Target the highest-effect variables for process improvement.",
-        "chart_guidance": "",
+                "it measures the effect of actually intervening on a variable, not just observing it. "
+                f"{n} variables analyzed for causal contribution to the outcome.",
+        "next_steps": "Target the highest-effect variables for process improvement." if effects else "",
+        "chart_guidance": "Bars show the causal effect magnitude of each variable. Longer bars = larger impact when "
+                         "intervened upon. Unlike correlation-based SHAP, these effects are directional and actionable.",
     }
 
 
@@ -107,7 +133,8 @@ def ishap_default(stats, config):
 def msa_default(stats, config):
     grr = stats.get("grr_percent")
     ndc = stats.get("ndc")
-    assessment = stats.get("assessment", "")
+    repeat = stats.get("repeatability_pct")
+    reprod = stats.get("reproducibility_pct")
 
     if grr is not None:
         if grr < 10:
@@ -118,15 +145,26 @@ def msa_default(stats, config):
             verdict = f"Gage R&R = {_fmt(grr, 1)}% — Unacceptable."
         body = (f"GRR = {_fmt(grr, 1)}% of total variation. NDC (number of distinct categories) = {ndc}. "
                 f"AIAG guideline: <10% acceptable, 10-30% marginal, >30% unacceptable. NDC should be ≥5.")
+        if repeat is not None and reprod is not None:
+            dominant = "repeatability (equipment variation)" if repeat > reprod else "reproducibility (operator variation)"
+            body += f" Dominant source: {dominant}."
     else:
         verdict = "MSA complete."
         body = ""
 
+    if grr and grr > 30:
+        next_steps = "Measurement system unacceptable. Improve the dominant source — recalibrate the gage (repeatability) or standardize method (reproducibility)."
+    elif grr and grr > 10:
+        next_steps = "Conditionally acceptable. Consider improvement if process capability is marginal."
+    else:
+        next_steps = ""
+
     return {
         "verdict": verdict,
         "body": body,
-        "next_steps": f"{'Improve measurement system — gage variation is too large.' if grr and grr > 30 else ''}" if grr else "",
-        "chart_guidance": "",
+        "next_steps": next_steps,
+        "chart_guidance": "Variance components chart shows the relative contribution of repeatability, reproducibility, "
+                         "and part-to-part variation. Measurement system is acceptable when part-to-part dominates.",
     }
 
 
@@ -137,6 +175,7 @@ def d_type_default(stats, config):
     cpk = stats.get("cpk")
     p = stats.get("p_value")
     sig = stats.get("significant")
+    divergence = stats.get("divergence") or stats.get("kl_divergence")
 
     if cpk is not None:
         verdict = f"D-Type Cpk = {_fmt(cpk)}."
@@ -145,12 +184,17 @@ def d_type_default(stats, config):
     else:
         verdict = "D-Type analysis complete."
 
+    body = ("D-Type uses KL/JS divergence rather than classical test statistics. "
+            "More sensitive to distributional differences beyond mean and variance.")
+    if divergence is not None:
+        body += f" Measured divergence = {_fmt(divergence, 4)}."
+
     return {
         "verdict": verdict,
-        "body": "D-Type uses KL/JS divergence rather than classical test statistics. "
-                "More sensitive to distributional differences beyond mean and variance.",
-        "next_steps": "",
-        "chart_guidance": "",
+        "body": body,
+        "next_steps": "Distribution has shifted — investigate the source of the change." if sig else "",
+        "chart_guidance": "Overlay shows baseline vs current distributions. The shaded area between curves "
+                         "represents the divergence — larger area = more change.",
     }
 
 
@@ -163,17 +207,19 @@ def siop_default(stats, config):
     if a is not None:
         b = stats.get("B", 0)
         c = stats.get("C", 0)
+        total = a + b + c
         return {
             "verdict": f"ABC: {a} A-items (80% value), {b} B-items (15%), {c} C-items (5%).",
-            "body": "Pareto-based classification. A items = vital few (high value, tight control). "
-                    "C items = trivial many (low value, simplified control). Focus management attention on A items.",
+            "body": f"Pareto-based classification of {total} SKUs. A items = vital few (high value, tight control). "
+                    f"C items = trivial many (low value, simplified control). Focus management attention on A items.",
             "next_steps": "Set different reorder policies by class: A=continuous review, B=periodic, C=simple min-max.",
-            "chart_guidance": "",
+            "chart_guidance": "The Pareto curve shows cumulative value percentage. The knee of the curve separates "
+                             "A from B items. Vertical dashed lines mark the 80/95% thresholds.",
         }
 
     return {
         "verdict": "SIOP analysis complete.",
         "body": "",
         "next_steps": "",
-        "chart_guidance": "",
+        "chart_guidance": "The chart shows the classification result. Items are sorted by contribution to total value.",
     }

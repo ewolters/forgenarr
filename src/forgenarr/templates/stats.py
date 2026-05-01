@@ -138,6 +138,42 @@ def anova_narrative(statistics, config):
     }
 
 
+@register_template("stats", "mann_whitney")
+@register_template("stats", "wilcoxon")
+def nonparam_twosample_narrative(statistics, config):
+    """Mann-Whitney U / Wilcoxon — nonparametric two-sample comparison."""
+    p = statistics.get("p_value")
+    sig = statistics.get("significant", False)
+    effect = statistics.get("effect_size") or statistics.get("rank_biserial")
+    n = statistics.get("n")
+
+    test_name = "Mann-Whitney U" if statistics.get("test", "").startswith("mann") else "Wilcoxon signed-rank"
+
+    if sig:
+        verdict = f"Significant difference detected ({test_name}, p = {_fmt(p)})."
+        if effect is not None and abs(float(effect)) > 0.5:
+            next_steps = "Large rank-based effect. Investigate root cause — this difference is both statistically and practically significant."
+        else:
+            next_steps = "Statistically significant but check the effect size — small rank differences may not be operationally meaningful."
+    else:
+        verdict = f"No significant difference ({test_name}, p = {_fmt(p)})."
+        next_steps = "No evidence of a difference in the distribution locations. If you suspect a real difference exists, consider increasing sample size."
+
+    body = f"{test_name} test statistic = {_fmt(statistics.get('statistic'))}."
+    if effect is not None:
+        body += f" Rank-biserial correlation = {_fmt(effect, 3)} (effect size)."
+    if n:
+        body += f" n = {n}."
+    body += f" This test compares distributions without assuming normality — robust to outliers and skewness."
+
+    return {
+        "verdict": verdict,
+        "body": body,
+        "next_steps": next_steps,
+        "chart_guidance": "The box plot compares the two distributions. Since this is a rank-based test, focus on median differences rather than mean differences.",
+    }
+
+
 @register_template("stats", "kruskal")
 @register_template("stats", "friedman")
 @register_template("stats", "mood_median")
@@ -300,6 +336,11 @@ def normality_narrative(statistics, config):
     """Normality test — assess distribution shape."""
     p = statistics.get("p_value")
     sig = statistics.get("significant", False)
+    test_name = statistics.get("test", "Shapiro-Wilk")
+    n = statistics.get("n")
+    skew = statistics.get("skewness")
+    kurt = statistics.get("kurtosis")
+    col = config.get("column", "data")
 
     if sig:
         verdict = f"Data is NOT normally distributed (p = {_fmt(p)})."
@@ -308,9 +349,17 @@ def normality_narrative(statistics, config):
         verdict = f"No evidence against normality (p = {_fmt(p)})."
         next_steps = "Data is consistent with a normal distribution. Parametric tests (t-test, ANOVA, regression) are appropriate."
 
+    body = f"{test_name} test statistic = {_fmt(statistics.get('statistic'))}."
+    if n:
+        body += f" Sample size n = {n}."
+    if skew is not None:
+        body += f" Skewness = {_fmt(skew, 2)} ({'right-skewed' if skew > 0.5 else 'left-skewed' if skew < -0.5 else 'approximately symmetric'})."
+    if kurt is not None:
+        body += f" Kurtosis = {_fmt(kurt, 2)} ({'heavy-tailed' if kurt > 3.5 else 'light-tailed' if kurt < 2.5 else 'normal-like tails'})."
+
     return {
         "verdict": verdict,
-        "body": f"Test statistic = {_fmt(statistics.get('statistic'))}.",
+        "body": body,
         "next_steps": next_steps,
         "chart_guidance": "The Q-Q plot is the key visual — points should follow the diagonal. S-shaped departures indicate skewness; bowed departures indicate heavy or light tails.",
     }
@@ -322,6 +371,9 @@ def chi2_narrative(statistics, config):
     """Chi-square / Fisher exact — association between categorical variables."""
     p = statistics.get("p_value")
     sig = statistics.get("significant", False)
+    cramers = statistics.get("cramers_v")
+    n = statistics.get("n")
+    df = statistics.get("df")
 
     if sig:
         verdict = f"Significant association between variables (p = {_fmt(p)})."
@@ -330,9 +382,23 @@ def chi2_narrative(statistics, config):
         verdict = f"No significant association (p = {_fmt(p)})."
         next_steps = "Variables appear independent. If you expected an association, check for adequate sample size — expected cell counts below 5 can reduce test power."
 
+    body = f"χ² = {_fmt(statistics.get('statistic'))}, df = {df if df is not None else 'N/A'}."
+    if n:
+        body += f" Total observations: {n}."
+    if cramers is not None:
+        if cramers < 0.1:
+            strength = "negligible"
+        elif cramers < 0.3:
+            strength = "weak"
+        elif cramers < 0.5:
+            strength = "moderate"
+        else:
+            strength = "strong"
+        body += f" Cramér's V = {_fmt(cramers, 3)} ({strength} association)."
+
     return {
         "verdict": verdict,
-        "body": f"Test statistic = {_fmt(statistics.get('statistic'))}, df = {statistics.get('df', 'N/A')}.",
+        "body": body,
         "next_steps": next_steps,
         "chart_guidance": "The mosaic plot shows each cell's proportion. Departures from a uniform grid indicate association — look for unexpectedly large or small cells.",
     }

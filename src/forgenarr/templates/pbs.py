@@ -176,17 +176,40 @@ def predictive(stats, config):
 
 @register_template("pbs", "pbs_evidence")
 def evidence(stats, config):
-    level = stats.get("evidence_level", "weak")
-    peak_e = stats.get("peak_e_value", 1)
+    peak_e = stats.get("peak_e_value") or stats.get("cumulative_evidence", 1)
+    threshold = stats.get("threshold", 20)
+    above = stats.get("above_threshold", False)
+    n = stats.get("n_observations") or stats.get("n", 0)
+
+    # Derive level from value if not explicit
+    level = stats.get("evidence_level")
+    if level is None:
+        if above or peak_e >= threshold:
+            level = "strong"
+        elif peak_e >= 3:
+            level = "moderate"
+        else:
+            level = "weak"
+
+    verdict = f"Evidence level: {level} (E = {_fmt(peak_e, 1)} vs threshold {_fmt(threshold, 0)})."
+
+    body = (f"Evidence accumulation tracks cumulative e-values against the null hypothesis "
+            f"of no process shift. Cumulative E = {_fmt(peak_e, 1)} after {n} observations. "
+            f"{'Strong evidence of shift (E ≥ threshold).' if level == 'strong' else ''}"
+            f"{'Moderate evidence (3 ≤ E < threshold) — trending toward detection.' if level == 'moderate' else ''}"
+            f"{'Weak evidence (E < 3) — no meaningful shift detected.' if level == 'weak' else ''}")
+
+    if level == "strong":
+        next_steps = "Evidence threshold crossed — shift is confirmed. Investigate the assignable cause and initiate corrective action."
+    elif level == "moderate":
+        next_steps = "Evidence is accumulating but not yet conclusive. Continue monitoring — the e-value will grow if the shift is real."
+    else:
+        next_steps = ""
 
     return {
-        "verdict": f"Evidence level: {level} (peak E = {_fmt(peak_e, 1)}).",
-        "body": f"Evidence accumulation tracks cumulative e-values against the null hypothesis "
-                f"of no process shift. Peak E = {_fmt(peak_e, 1)}. "
-                f"{'Strong evidence of shift (E ≥ 20).' if level == 'strong' else ''}"
-                f"{'Moderate evidence (3 ≤ E < 20).' if level == 'moderate' else ''}"
-                f"{'Weak evidence (E < 3) — no meaningful shift detected.' if level == 'weak' else ''}",
-        "next_steps": "Investigate shift source." if level == "strong" else "",
+        "verdict": verdict,
+        "body": body,
+        "next_steps": next_steps,
         "chart_guidance": "Blue line = cumulative log(E-value). "
                          "Green dashed = strong evidence threshold (20:1). "
                          "Yellow dotted = moderate threshold (3:1).",
